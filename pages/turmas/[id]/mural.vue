@@ -79,7 +79,26 @@
         <!-- Corpo da mensagem -->
         <div class="px-5 py-4">
           <h3 class="text-base font-bold text-gray-800 mb-2">{{ pub.titulo }}</h3>
-          <p class="text-sm text-gray-600 leading-relaxed whitespace-pre-wrap">{{ pub.conteudo }}</p>
+          <template v-for="(seg, i) in segmentarConteudo(pub.conteudo)" :key="i">
+            <a
+              v-if="seg.tipo === 'imagem'"
+              :href="seg.url"
+              target="_blank"
+              rel="noopener noreferrer"
+              class="block my-3"
+            >
+              <img
+                :src="seg.url"
+                alt="Imagem da publicação"
+                loading="lazy"
+                class="max-w-full max-h-96 rounded-xl border border-gray-100 object-contain"
+              />
+            </a>
+            <p
+              v-else-if="seg.texto.trim()"
+              class="text-sm text-gray-600 leading-relaxed whitespace-pre-wrap"
+            >{{ seg.texto.replace(/^\n+|\n+$/g, '') }}</p>
+          </template>
         </div>
       </div>
     </div>
@@ -115,11 +134,46 @@
             <div>
               <label class="text-sm font-medium text-gray-700 mb-1.5 block">Conteúdo</label>
               <textarea
+                ref="textareaRef"
                 v-model="novoConteudo"
                 placeholder="Escreva o conteúdo, links, dicas ou recados para a turma..."
                 rows="5"
                 class="w-full border border-gray-300 rounded-xl px-4 py-3 text-sm focus:outline-none focus:ring-2 focus:ring-green-500 transition resize-none"
+                @paste="colarImagem"
               />
+              <div class="flex items-center gap-3 mt-2">
+                <label
+                  class="text-xs px-3 py-1.5 rounded-lg border border-green-200 text-green-700 hover:bg-green-50 transition cursor-pointer flex items-center gap-1.5"
+                  :class="enviandoImagem ? 'opacity-50 pointer-events-none' : ''"
+                >
+                  <div v-if="enviandoImagem" class="w-3 h-3 border-2 border-green-600 border-t-transparent rounded-full animate-spin"></div>
+                  <span v-else>🖼️</span>
+                  {{ enviandoImagem ? 'Enviando...' : 'Inserir imagem' }}
+                  <input
+                    type="file"
+                    accept="image/jpeg,image/png,image/gif,image/webp"
+                    class="hidden"
+                    @change="selecionarImagem"
+                  />
+                </label>
+                <span class="text-xs text-gray-400">A imagem entra na posição do cursor (também dá para colar com Ctrl+V).</span>
+              </div>
+              <!-- Pré-visualização das imagens inseridas -->
+              <div v-if="imagensNoConteudo.length" class="flex flex-wrap gap-2 mt-3">
+                <div
+                  v-for="url in imagensNoConteudo"
+                  :key="url"
+                  class="relative w-16 h-16 rounded-lg overflow-hidden border border-gray-200"
+                >
+                  <img :src="url" alt="" class="w-full h-full object-cover" />
+                  <button
+                    type="button"
+                    @click="removerImagem(url)"
+                    class="absolute top-0 right-0 w-5 h-5 bg-black/60 text-white text-xs leading-none rounded-bl-lg"
+                    title="Remover imagem"
+                  >×</button>
+                </div>
+              </div>
             </div>
           </div>
 
@@ -132,7 +186,7 @@
             </button>
             <button
               @click="publicar"
-              :disabled="publicando || !novoTitulo.trim() || !novoConteudo.trim()"
+              :disabled="publicando || enviandoImagem || !novoTitulo.trim() || !novoConteudo.trim()"
               class="flex-1 py-2.5 rounded-xl bg-green-600 hover:bg-green-700 disabled:bg-green-300 disabled:cursor-not-allowed text-white text-sm font-semibold transition flex items-center justify-center gap-2"
             >
               <div v-if="publicando" class="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin"></div>
@@ -198,6 +252,88 @@ const publicando = ref(false)
 const modalExclusao = ref(false)
 const pubParaExcluir = ref(null)
 const excluindo = ref(false)
+
+// ── Imagens no conteúdo ──────────────────────────────────────────────
+// Formato no texto: ![imagem](https://...) — renderizado como <img> no feed
+const BUCKET_IMAGENS = 'atividade-imagens'
+const TAMANHO_MAX_IMAGEM = 5 * 1024 * 1024
+const textareaRef = ref(null)
+const enviandoImagem = ref(false)
+
+const REGEX_IMAGEM = /!\[[^\]]*\]\((https:\/\/[^\s)]+)\)/g
+
+const imagensNoConteudo = computed(() =>
+  [...novoConteudo.value.matchAll(REGEX_IMAGEM)].map(m => m[1])
+)
+
+function segmentarConteudo(texto) {
+  const segmentos = []
+  let ultimo = 0
+  for (const m of (texto || '').matchAll(REGEX_IMAGEM)) {
+    if (m.index > ultimo) segmentos.push({ tipo: 'texto', texto: texto.slice(ultimo, m.index) })
+    segmentos.push({ tipo: 'imagem', url: m[1] })
+    ultimo = m.index + m[0].length
+  }
+  if (ultimo < (texto || '').length) segmentos.push({ tipo: 'texto', texto: texto.slice(ultimo) })
+  return segmentos
+}
+
+async function enviarImagem(file) {
+  if (!file || !file.type.startsWith('image/')) return
+  if (file.size > TAMANHO_MAX_IMAGEM) {
+    $toast.error('A imagem deve ter no máximo 5 MB.')
+    return
+  }
+  enviandoImagem.value = true
+  // guarda a posição do cursor antes do upload
+  const el = textareaRef.value
+  const pos = el ? el.selectionStart : novoConteudo.value.length
+  try {
+    const ext = (file.name?.split('.').pop() || file.type.split('/')[1] || 'png').toLowerCase()
+    const path = `mural/${turmaId.value}/${Date.now()}_${Math.random().toString(36).slice(2)}.${ext}`
+    const { data, error } = await supabase.storage
+      .from(BUCKET_IMAGENS)
+      .upload(path, file, { contentType: file.type, upsert: false })
+    if (error) throw error
+    const { data: urlData } = supabase.storage.from(BUCKET_IMAGENS).getPublicUrl(data.path)
+
+    const antes = novoConteudo.value.slice(0, pos)
+    const depois = novoConteudo.value.slice(pos)
+    const marcador = `${antes && !antes.endsWith('\n') ? '\n' : ''}![imagem](${urlData.publicUrl})\n`
+    novoConteudo.value = antes + marcador + depois
+
+    await nextTick()
+    if (el) {
+      const novaPos = antes.length + marcador.length
+      el.focus()
+      el.setSelectionRange(novaPos, novaPos)
+    }
+  } catch (err) {
+    console.error(err)
+    $toast.error('Erro ao enviar imagem.')
+  } finally {
+    enviandoImagem.value = false
+  }
+}
+
+async function selecionarImagem(event) {
+  const file = event.target.files?.[0]
+  event.target.value = ''
+  await enviarImagem(file)
+}
+
+async function colarImagem(event) {
+  const item = [...(event.clipboardData?.items || [])].find(i => i.type.startsWith('image/'))
+  if (!item) return
+  event.preventDefault()
+  await enviarImagem(item.getAsFile())
+}
+
+function removerImagem(url) {
+  novoConteudo.value = novoConteudo.value
+    .replace(new RegExp(`\\n?!\\[[^\\]]*\\]\\(${url.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\)\\n?`, 'g'), '\n')
+    .replace(/^\n+/, '')
+}
 
 onMounted(async () => {
   await Promise.all([carregarTurma(), carregarPublicacoes()])

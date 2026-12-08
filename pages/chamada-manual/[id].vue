@@ -47,10 +47,12 @@
         <button
           v-for="aula in aulasOrdenadas"
           :key="aula.id"
-          @click="!isBloqueada(aula) && escolherAula(aula)"
+          @click="cliqueAula(aula)"
           class="w-full flex items-center justify-between px-3.5 py-2.5 border-b border-gray-100 last:border-0 text-left gap-2 transition"
           :class="
-            isBloqueada(aula)
+            aula.status === 'CANCELADA'
+              ? 'bg-red-50/40 hover:bg-red-50 cursor-pointer'
+              : isBloqueada(aula)
               ? 'opacity-40 cursor-not-allowed'
               : aulaSelecionada?.id === aula.id
                 ? 'bg-green-50'
@@ -71,6 +73,14 @@
                       ? "Chamada feita"
                       : "Disponível"
               }}
+            </p>
+            <p
+              v-if="aula.status === 'CANCELADA'"
+              class="text-xs mt-0.5 truncate"
+              :class="aula.motivo_cancelamento ? 'text-red-400' : 'text-gray-400 italic'"
+              :title="aula.motivo_cancelamento || ''"
+            >
+              {{ aula.motivo_cancelamento ? `Motivo: ${aula.motivo_cancelamento}` : "✏️ adicionar motivo" }}
             </p>
           </div>
           <span
@@ -243,7 +253,7 @@
           class="flex items-center gap-2 px-3.5 py-3 border-t border-gray-100 flex-wrap"
         >
           <button
-            @click="registrarAulaCancelada"
+            @click="abrirModalCancelamento(aulaSelecionada, false)"
             class="text-xs px-3 py-2 rounded-lg border border-red-200 bg-red-50 text-red-600 hover:bg-red-100 transition"
           >
             aula cancelada
@@ -287,6 +297,60 @@
         <p class="text-sm text-gray-400">
           Selecione uma aula para iniciar a chamada.
         </p>
+      </div>
+    </div>
+
+    <!-- Modal: cancelamento / motivo -->
+    <div
+      v-if="modalCancelamento.aberto"
+      class="fixed inset-0 bg-black/40 z-50 flex items-center justify-center px-4"
+      @click.self="fecharModalCancelamento"
+    >
+      <div class="bg-white rounded-2xl p-6 shadow-xl w-full max-w-md">
+        <h3 class="text-lg font-semibold text-gray-800 mb-1">
+          {{ modalCancelamento.jaCancelada ? "Motivo do cancelamento" : "Cancelar aula" }}
+        </h3>
+        <p class="text-sm text-gray-500 mb-4">
+          {{ modalCancelamento.aula ? formatarData(modalCancelamento.aula.data) : "" }}
+        </p>
+        <label class="text-sm font-medium text-gray-700 mb-1.5 block">
+          Motivo <span class="text-gray-400 font-normal">(opcional — visível para os estudantes)</span>
+        </label>
+        <textarea
+          v-model="modalCancelamento.motivo"
+          rows="4"
+          maxlength="500"
+          placeholder="Ex: Feriado, professor doente, evento na universidade..."
+          class="w-full border border-gray-300 rounded-xl px-4 py-3 text-sm focus:outline-none focus:ring-2 focus:ring-red-300 transition resize-none"
+        />
+        <p class="text-xs text-gray-400 text-right mt-1">
+          {{ modalCancelamento.motivo.length }}/500
+        </p>
+        <p
+          v-if="!modalCancelamento.jaCancelada"
+          class="text-xs text-red-500 mt-2"
+        >
+          As presenças já registradas nesta aula serão removidas.
+        </p>
+        <div class="flex gap-3 mt-5">
+          <button
+            @click="fecharModalCancelamento"
+            class="flex-1 py-2.5 rounded-xl border border-gray-200 text-sm font-semibold text-gray-600 hover:bg-gray-50 transition"
+          >
+            Voltar
+          </button>
+          <button
+            @click="confirmarCancelamento"
+            :disabled="salvando"
+            class="flex-1 py-2.5 rounded-xl bg-red-600 hover:bg-red-700 disabled:bg-red-300 text-white text-sm font-semibold transition flex items-center justify-center gap-2"
+          >
+            <div
+              v-if="salvando"
+              class="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin"
+            ></div>
+            {{ modalCancelamento.jaCancelada ? "Salvar motivo" : "Confirmar cancelamento" }}
+          </button>
+        </div>
       </div>
     </div>
   </div>
@@ -640,25 +704,63 @@ async function registrarAulaVazia() {
   }
 }
 
-async function registrarAulaCancelada() {
+// ── Cancelamento com motivo ─────────────────────────────────────────
+const modalCancelamento = ref({ aberto: false, aula: null, jaCancelada: false, motivo: "" });
+
+function cliqueAula(aula) {
+  if (aula.status === "CANCELADA") return abrirModalCancelamento(aula, true);
+  if (!isBloqueada(aula)) escolherAula(aula);
+}
+
+function abrirModalCancelamento(aula, jaCancelada) {
+  modalCancelamento.value = {
+    aberto: true,
+    aula,
+    jaCancelada,
+    motivo: aula?.motivo_cancelamento ?? "",
+  };
+}
+
+function fecharModalCancelamento() {
+  if (salvando.value) return;
+  modalCancelamento.value.aberto = false;
+}
+
+async function confirmarCancelamento() {
+  const { aula, jaCancelada } = modalCancelamento.value;
+  const motivo = modalCancelamento.value.motivo.trim() || null;
   salvando.value = true;
   try {
-    await supabase
+    if (jaCancelada) {
+      const { error } = await supabase
+        .from("aula")
+        .update({ motivo_cancelamento: motivo })
+        .eq("id", aula.id);
+      if (error) throw error;
+      aula.motivo_cancelamento = motivo;
+      $toast.success("Motivo do cancelamento salvo.");
+      modalCancelamento.value.aberto = false;
+      return;
+    }
+
+    const { error: errPresenca } = await supabase
       .from("presenca")
       .delete()
-      .eq("aula_id", aulaSelecionada.value.id);
+      .eq("aula_id", aula.id);
+    if (errPresenca) throw errPresenca;
 
-    await supabase
+    const { error } = await supabase
       .from("aula")
-      .update({ status: "CANCELADA" })
-      .eq("id", aulaSelecionada.value.id);
+      .update({ status: "CANCELADA", motivo_cancelamento: motivo })
+      .eq("id", aula.id);
+    if (error) throw error;
 
     $toast.success("Aula registrada como cancelada.");
-
+    modalCancelamento.value.aberto = false;
     router.push("/turmas");
   } catch (err) {
     console.error(err);
-    $toast.error("Erro ao registrar aula.");
+    $toast.error("Erro ao registrar cancelamento.");
   } finally {
     salvando.value = false;
   }

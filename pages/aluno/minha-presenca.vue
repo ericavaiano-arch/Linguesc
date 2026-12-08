@@ -324,6 +324,35 @@
               Falta (clique para justificar)</span
             >
           </div>
+
+          <!-- Aulas canceladas -->
+          <div
+            v-if="aulasCanceladas.length > 0"
+            class="px-6 py-4 border-t border-gray-100"
+          >
+            <p class="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-3">
+              🚫 Aulas canceladas
+            </p>
+            <ul class="space-y-2">
+              <li
+                v-for="aula in aulasCanceladas"
+                :key="aula.id"
+                class="flex items-start gap-3 px-3 py-2.5 rounded-xl border border-red-100 bg-red-50"
+              >
+                <span
+                  class="shrink-0 text-xs font-semibold text-red-600 bg-red-100 px-2 py-0.5 rounded-full whitespace-nowrap"
+                  >{{ formatarDataCurta(aula.data) }}</span
+                >
+                <p
+                  v-if="aula.motivo_cancelamento"
+                  class="text-sm text-red-900 whitespace-pre-wrap"
+                >{{ aula.motivo_cancelamento }}</p>
+                <p v-else class="text-sm text-gray-400 italic">
+                  Motivo não informado pelo professor.
+                </p>
+              </li>
+            </ul>
+          </div>
         </div>
 
         <!-- ── TAB: Projeção ── -->
@@ -680,7 +709,7 @@ onMounted(async () => {
 
   const { data: aulasData } = await supabase
     .from("aula")
-    .select("id, data, status")
+    .select("id, data, status, motivo_cancelamento")
     .eq("turma_id", turma.value.id)
     .order("data", { ascending: true });
 
@@ -711,6 +740,12 @@ const aulasComChamada = computed(() => aulas.value.filter((a) => a.status === "R
 const aulasRealizadas = computed(() => aulasComChamada.value)
 
 // Todas as aulas AGENDADAS (sem chamada) — botões de simulação, independente da data
+const aulasCanceladas = computed(() =>
+  aulas.value
+    .filter((a) => a.status === "CANCELADA")
+    .sort((a, b) => a.data.localeCompare(b.data)),
+)
+
 const proximasAulas = computed(() => aulas.value.filter((a) => a.status === "AGENDADA"))
 
 const freq = computed(() => {

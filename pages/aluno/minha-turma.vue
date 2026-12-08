@@ -413,6 +413,9 @@
                     <span v-else-if="etapa.statusEtapa === 'proxima'"
                       >Próxima</span
                     >
+                    <span v-else-if="etapa.statusEtapa === 'cancelada'"
+                      >Cancelada ✕</span
+                    >
                     <span v-else>Bloqueada 🔒</span>
                   </span>
                 </div>
@@ -949,6 +952,9 @@
                   <span v-else-if="aulaModal.statusEtapa === 'proxima'"
                     >Próxima aula</span
                   >
+                  <span v-else-if="aulaModal.statusEtapa === 'cancelada'"
+                    >Aula cancelada ✕</span
+                  >
                   <span v-else>Bloqueada 🔒</span>
                 </span>
               </div>
@@ -974,6 +980,23 @@
             </div>
 
             <div class="modal-body">
+              <!-- Motivo do cancelamento -->
+              <div
+                v-if="aulaModal.statusEtapa === 'cancelada'"
+                class="modal-cancelamento"
+              >
+                <span>🚫</span>
+                <div>
+                  <p class="modal-cancelamento-titulo">Esta aula foi cancelada</p>
+                  <p v-if="aulaModal.motivo_cancelamento" class="modal-cancelamento-motivo">
+                    {{ aulaModal.motivo_cancelamento }}
+                  </p>
+                  <p v-else class="modal-cancelamento-motivo modal-cancelamento-motivo--vazio">
+                    O professor não informou o motivo.
+                  </p>
+                </div>
+              </div>
+
               <!-- Tópico principal -->
               <div class="modal-section">
                 <p class="modal-section-label">Tópico da aula</p>
@@ -1107,6 +1130,7 @@ const aulasDaJornada = computed(() => {
     const conteudo = config.conteudo ?? "";
     let statusEtapa;
     if (aula.status === "REALIZADA") statusEtapa = "concluida";
+    else if (aula.status === "CANCELADA") statusEtapa = "cancelada";
     else if (idx === idxAtual) statusEtapa = "atual";
     else if (idx === idxAtual + 1) statusEtapa = "proxima";
     else statusEtapa = "bloqueada";
@@ -1285,7 +1309,7 @@ onMounted(async () => {
         .eq("turma_id", tId),
       supabase
         .from("aula")
-        .select("id, data, status, conteudo_json")
+        .select("id, data, status, conteudo_json, motivo_cancelamento")
         .eq("turma_id", tId)
         .order("data", { ascending: true }),
     ]);
@@ -1920,6 +1944,16 @@ function formatarDataCurta(dataStr) {
   color: #9ca3af;
 }
 
+.etapa-status-badge--cancelada {
+  background: #fee2e2;
+  color: #dc2626;
+}
+
+.jornada-etapa--cancelada .etapa-planeta {
+  filter: grayscale(1);
+  opacity: 0.55;
+}
+
 /* ── Mobile: jornada em lista vertical ── */
 @media (max-width: 600px) {
   .jornada-scroll-area {
@@ -2197,5 +2231,34 @@ function formatarDataCurta(dataStr) {
 .modal-card .etapa-status-badge--bloqueada {
   background: #f3f4f6;
   color: #9ca3af;
+}
+.modal-card .etapa-status-badge--cancelada {
+  background: #fee2e2;
+  color: #dc2626;
+}
+.modal-card .modal-cancelamento {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  background: #fef2f2;
+  border: 1px solid #fecaca;
+  border-radius: 12px;
+  padding: 12px 14px;
+  margin-bottom: 16px;
+}
+.modal-card .modal-cancelamento-titulo {
+  font-size: 13px;
+  font-weight: 700;
+  color: #b91c1c;
+}
+.modal-card .modal-cancelamento-motivo {
+  font-size: 13px;
+  color: #7f1d1d;
+  margin-top: 2px;
+  white-space: pre-wrap;
+}
+.modal-card .modal-cancelamento-motivo--vazio {
+  color: #9ca3af;
+  font-style: italic;
 }
 </style>

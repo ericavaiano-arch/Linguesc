@@ -130,9 +130,18 @@
                 <span class="etapa-status-badge" :class="`etapa-status-badge--${etapa.statusEtapa}`">
                   <span v-if="etapa.statusEtapa === 'concluida'">Concluída ✓</span>
                   <span v-else-if="etapa.statusEtapa === 'atual'">Próxima 🚀</span>
+                  <span v-else-if="etapa.statusEtapa === 'cancelada'">Cancelada ✕</span>
                   <span v-else>Agendada</span>
                 </span>
               </div>
+              <p
+                v-if="etapa.statusEtapa === 'cancelada'"
+                class="etapa-motivo"
+                :class="{ 'etapa-motivo--vazio': !etapa.motivo_cancelamento }"
+                :title="etapa.motivo_cancelamento || ''"
+              >
+                {{ etapa.motivo_cancelamento || 'Sem motivo informado' }}
+              </p>
             </div>
           </div>
         </div>
@@ -270,6 +279,20 @@
             </div>
 
             <div class="modal-body">
+              <!-- Motivo do cancelamento -->
+              <div v-if="modalEdicao.statusEtapa === 'cancelada'" class="modal-cancelamento">
+                <span>🚫</span>
+                <div>
+                  <p class="modal-cancelamento-titulo">Aula cancelada</p>
+                  <p v-if="modalEdicao.motivo_cancelamento" class="modal-cancelamento-motivo">{{ modalEdicao.motivo_cancelamento }}</p>
+                  <p v-else class="modal-cancelamento-motivo modal-cancelamento-motivo--vazio">Nenhum motivo informado.</p>
+                  <NuxtLink
+                    :to="`/chamada-manual/${turmaId}`"
+                    class="modal-cancelamento-link"
+                  >{{ modalEdicao.motivo_cancelamento ? 'Editar motivo' : 'Adicionar motivo' }} na chamada →</NuxtLink>
+                </div>
+              </div>
+
               <!-- O que os alunos veem -->
               <div class="padrao-section">
                 <p class="padrao-label">👁 O que os alunos veem hoje</p>
@@ -391,6 +414,7 @@ const aulasDaJornada = computed(() => {
     const conteudo = config.conteudo ?? ''
     let statusEtapa
     if (aula.status === 'REALIZADA') statusEtapa = 'concluida'
+    else if (aula.status === 'CANCELADA') statusEtapa = 'cancelada'
     else if (idx === idxAtual) statusEtapa = 'atual'
     else statusEtapa = 'proxima'
     return { ...aula, ...config, nomeEtapa, emoji, conteudo, statusEtapa, personalizado, idx }
@@ -438,7 +462,7 @@ onUnmounted(() => resizeObs?.disconnect())
 async function carregarDados() {
   const [{ data: turmaData }, { data: aulasData }] = await Promise.all([
     supabase.from('turma').select('id, nome, nivel, status').eq('id', turmaId).single(),
-    supabase.from('aula').select('id, data, status, conteudo_json').eq('turma_id', turmaId).order('data', { ascending: true }),
+    supabase.from('aula').select('id, data, status, conteudo_json, motivo_cancelamento').eq('turma_id', turmaId).order('data', { ascending: true }),
   ])
   turma.value = turmaData
   aulas.value = aulasData ?? []
@@ -648,6 +672,10 @@ async function limparPersonalizacao() {
 .etapa-status-badge--concluida { background: #dcfce7; color: #15803d; }
 .etapa-status-badge--atual { background: #e0e7ff; color: #4338ca; }
 .etapa-status-badge--proxima { background: #f3f4f6; color: #6b7280; }
+.etapa-status-badge--cancelada { background: #fee2e2; color: #dc2626; }
+.jornada-etapa--cancelada .etapa-planeta { filter: grayscale(1); opacity: 0.55; }
+.etapa-motivo { font-size: 10px; color: #b91c1c; max-width: 120px; margin-top: 2px; text-align: center; overflow: hidden; text-overflow: ellipsis; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.etapa-motivo--vazio { color: #9ca3af; font-style: italic; }
 
 @media (max-width: 600px) {
   .jornada-scroll-area { padding-left: 0.5rem; padding-right: 0.5rem; }
@@ -675,6 +703,12 @@ async function limparPersonalizacao() {
 .modal-fechar { flex-shrink: 0; width: 32px; height: 32px; display: flex; align-items: center; justify-content: center; border-radius: 50%; color: #9ca3af; cursor: pointer; transition: background 0.15s, color 0.15s; }
 .modal-fechar:hover { background: #f3f4f6; color: #374151; }
 .modal-body { padding: 16px 20px 20px; display: flex; flex-direction: column; gap: 14px; }
+.modal-cancelamento { display: flex; gap: 10px; align-items: flex-start; background: #fef2f2; border: 1px solid #fecaca; border-radius: 12px; padding: 12px 14px; }
+.modal-cancelamento-titulo { font-size: 13px; font-weight: 700; color: #b91c1c; }
+.modal-cancelamento-motivo { font-size: 13px; color: #7f1d1d; margin-top: 2px; white-space: pre-wrap; }
+.modal-cancelamento-motivo--vazio { color: #9ca3af; font-style: italic; }
+.modal-cancelamento-link { display: inline-block; font-size: 12px; font-weight: 600; color: #dc2626; margin-top: 6px; }
+.modal-cancelamento-link:hover { text-decoration: underline; }
 
 /* Seção "O que os alunos veem" */
 .padrao-section { background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 12px; padding: 12px 14px; display: flex; flex-direction: column; gap: 6px; }
